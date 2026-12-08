@@ -54,7 +54,9 @@ class LeadListCreateView(generics.ListCreateAPIView):
         membership = self.get_membership()
 
         if not has_permission(membership, "view_leads"):
-            return Lead.objects.none()
+            raise PermissionDenied(
+                "You do not have permission to view leads."
+            )
 
         queryset = get_visible_leads(membership)
 
@@ -89,33 +91,37 @@ class LeadListCreateView(generics.ListCreateAPIView):
         )
 
 
+
 class LeadDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = LeadSerializer
     permission_classes = [IsAuthenticated]
 
     def get_membership(self):
-        return get_object_or_404(
-            OrganizationMembership.objects.select_related(
-                "organization"
-            ),
-            organization_id=self.kwargs["organization_id"],
-            user=self.request.user,
+        return get_user_membership(
+            self.request.user,
+            self.kwargs["organization_id"],
         )
 
     def get_queryset(self):
         membership = self.get_membership()
 
-        if not has_permission(membership, "view_leads"):
-            return Lead.objects.none()
-
+        # Always enforce organization and record visibility.
         return get_visible_leads(membership).select_related(
             "assigned_to",
             "created_by",
         )
 
-    def perform_update(self, serializer):
-        from rest_framework.exceptions import PermissionDenied
+    def retrieve(self, request, *args, **kwargs):
+        membership = self.get_membership()
 
+        if not has_permission(membership, "view_leads"):
+            raise PermissionDenied(
+                "You do not have permission to view leads."
+            )
+
+        return super().retrieve(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
         membership = self.get_membership()
 
         if not has_permission(membership, "edit_leads"):
@@ -123,11 +129,19 @@ class LeadDetailView(generics.RetrieveUpdateDestroyAPIView):
                 "You do not have permission to edit leads."
             )
 
-        serializer.save()
+        return super().update(request, *args, **kwargs)
 
-    def perform_destroy(self, instance):
-        from rest_framework.exceptions import PermissionDenied
+    def partial_update(self, request, *args, **kwargs):
+        membership = self.get_membership()
 
+        if not has_permission(membership, "edit_leads"):
+            raise PermissionDenied(
+                "You do not have permission to edit leads."
+            )
+
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
         membership = self.get_membership()
 
         if not has_permission(membership, "delete_leads"):
@@ -135,7 +149,8 @@ class LeadDetailView(generics.RetrieveUpdateDestroyAPIView):
                 "You do not have permission to delete leads."
             )
 
-        instance.delete()
+        return super().destroy(request, *args, **kwargs)
+
 
 class LeadAssignmentView(APIView):
     permission_classes = [IsAuthenticated]
